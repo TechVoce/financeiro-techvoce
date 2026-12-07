@@ -194,10 +194,10 @@ window.__tvLocal={get:()=>D,set:x=>{D=x;save()},reset:()=>{D=JSON.parse(JSON.str
     <h2>Premissas da projeção</h2>
     <div class="bar">
       <label class="small">Saldo bancário em <input type="date" id="cfg-data"></label>
-      <label class="small">Valor (R$) <input type="number" step="0.01" id="cfg-saldo" style="width:150px"></label>
+      <label class="small">Valor (R$) <input type="text" inputmode="decimal" placeholder="0,00" id="cfg-saldo" style="width:150px"></label>
       <button class="btn" id="cfg-save">Salvar saldo</button>
       <label class="small">Getnet disponível p/ antecipação em <input type="date" id="gn-data"></label>
-      <label class="small">Valor (R$) <input type="number" step="0.01" id="gn-valor" style="width:150px"></label>
+      <label class="small">Valor (R$) <input type="text" inputmode="decimal" placeholder="0,00" id="gn-valor" style="width:150px"></label>
       <button class="btn" id="gn-save">Salvar Getnet</button>
       <label class="chk small"><input type="checkbox" id="opt-atr"> Contar recebíveis vencidos como certos</label>
       <label class="chk small"><input type="checkbox" id="opt-prov" checked> Incluir provisões</label>
@@ -256,6 +256,8 @@ const CATS={receber:["Venda Novos B2B","Venda Seminovos B2B","Venda Seminovos Sh
 pagar:["Compra Lotes Seminovos","Compra Equipamentos Novos","Compra Lotes via Trade-in","Frete e Retirada de Lotes","Peças e Revisão","Frete de Entrega","Comissões de Vendas","Custos de Garantia","Salários e Encargos","Pró-labore","Aluguel e Condomínio","Energia, Internet e Telefone","Sistemas e Software","Contabilidade","Marketing e Anúncios","Impostos sobre Vendas","Taxas Shopee / Marketplace","Outras Despesas Fixas","Juros e Tarifas Bancárias","Pagamento de Empréstimo","Distribuição aos Sócios","Provisões e Contingências"]};
 const S={tit:[],rec:[],cfg:{saldo:0,data:null},gn:null,view:"painel",filt:{pagar:{st:"abertos",q:""},receber:{st:"abertos",q:""}},opt:{atr:false,prov:true,rec:true},hz:90,db:null,ro:false};
 const $=s=>document.querySelector(s);
+/* aceita 38.975,43 · 38975,43 · 38975.43 · R$ 38.975,43 */
+const num=v=>{let s=String(v??"").replace(/[R$\s]/g,"");if(!s)return NaN;if(s.includes(","))s=s.replace(/\./g,"").replace(",",".");else if((s.match(/\./g)||[]).length>1||/\.\d{3}$/.test(s))s=s.replace(/\./g,"");return parseFloat(s)};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const brl=n=>(n<0?"-":"")+"R$ "+Math.abs(n).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
 const k=n=>(n<0?"-":"")+"R$ "+Math.round(Math.abs(n)).toLocaleString("pt-BR");
@@ -372,7 +374,7 @@ function renderList(tipo){const f=S.filt[tipo];const q=f.q.toLowerCase();
 
 function renderWeeks(){const{pts}=serie(S.hz);const w=[];let cur=null;pts.forEach((p,i)=>{if(i%7===0){cur={ini:p.d,ent:0,sai:0,s:0};w.push(cur)}cur.ent+=p.ent;cur.sai+=p.sai;cur.s=p.s;cur.fim=p.d});
   $("#weeks").innerHTML=`<thead><tr><th>Semana</th><th class="num">Entradas</th><th class="num">Saídas</th><th class="num">Saldo no fim</th></tr></thead><tbody>${w.map(r=>`<tr><td>${br(r.ini)} a ${br(r.fim)}</td><td class="num pos">${brl(r.ent)}</td><td class="num neg">${brl(r.sai)}</td><td class="num ${r.s<0?"neg":""}"><b>${brl(r.s)}</b></td></tr>`).join("")}</tbody>`;
-  $("#cfg-data").value=S.cfg.data||"";$("#gn-data").value=S.gn?.data||"";$("#gn-valor").value=S.gn?.valor??"";$("#cfg-saldo").value=S.cfg.saldo??"";$("#opt-atr").checked=S.opt.atr;$("#opt-prov").checked=S.opt.prov;$("#opt-rec").checked=S.opt.rec}
+  $("#cfg-data").value=S.cfg.data||"";$("#gn-data").value=S.gn?.data||"";$("#gn-valor").value=S.gn?.valor!=null?(+S.gn.valor).toLocaleString("pt-BR",{minimumFractionDigits:2}):"";$("#cfg-saldo").value=S.cfg.saldo!=null?(+S.cfg.saldo).toLocaleString("pt-BR",{minimumFractionDigits:2}):"";$("#opt-atr").checked=S.opt.atr;$("#opt-prov").checked=S.opt.prov;$("#opt-rec").checked=S.opt.rec}
 
 function renderRec(){const l=[...S.rec].sort((a,b)=>a.tipo.localeCompare(b.tipo)||a.dia-b.dia);
   $("#rec-t").innerHTML=`<thead><tr><th>Dia</th><th>Descrição</th><th>Tipo</th><th>Categoria</th><th class="num">Valor</th><th>Desde</th><th>Ativa</th><th></th></tr></thead><tbody>${l.map(r=>`<tr><td>${r.dia}${(+r.intervalo||1)>1?`<div class="small">a cada ${r.intervalo} meses</div>`:""}${r.antecipa?'<div class="small">antecipa</div>':""}</td><td>${esc(r.descricao)}<div class="small">${esc(r.contraparte||"")}</div></td><td>${r.tipo==="pagar"?"Pagar":"Receber"}</td><td class="small">${esc(r.categoria)}</td><td class="num">${brl(+r.valor)}</td><td>${esc(r.inicio||"")}</td><td>${r.ativo?"Sim":"Não"}</td><td>${S.ro?"":`<button class="btn sm" data-redit="${esc(r.id)}">Editar</button>`}</td></tr>`).join("")||`<tr><td colspan="8" class="small">Nenhuma recorrência.</td></tr>`}</tbody>
@@ -443,14 +445,14 @@ function renderRot(){const pend=ROT.filter(it=>!rotState(it).ok),ck=checks(),bad
 async function rotSave(it,data){const id=pkey(it.f)+"_"+it.id;await S.db.doc("rotina/"+id).set({item:it.id,periodo:pkey(it.f),em:new Date().toISOString(),...data})}
 function openRotUp(it){let file=null;F.innerHTML=`<h2>${esc(it.t)}</h2><p class="small">${esc(it.d)}</p>
   <label class="drop"><input type="file" id="rf" accept="image/*,application/pdf,.xlsx,.xls,.csv" hidden><span id="rft">Escolher arquivo ou tirar foto</span></label>
-  <div class="form">${it.campo?`<label class="full">${esc(it.campo[1])}<input type="number" step="0.01" name="valor" required></label>`:""}<label class="full">Observação<input name="obs" placeholder="Opcional"></label></div>
+  <div class="form">${it.campo?`<label class="full">${esc(it.campo[1])}<input type="text" inputmode="decimal" placeholder="0,00" name="valor" required></label>`:""}<label class="full">Observação<input name="obs" placeholder="Opcional"></label></div>
   <div class="row"><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri" id="ok">Salvar</button></div>`;
   $("#cancel").onclick=()=>dlg.close();$("#rf").onchange=e=>{file=e.target.files[0];if(file)$("#rft").textContent=file.name};
   F.onsubmit=async e=>{e.preventDefault();if(!file){toast("Escolha o arquivo");return}const fd=Object.fromEntries(new FormData(F));const ok=$("#ok");ok.disabled=true;ok.textContent="Enviando…";
-    try{AS=AS||await cap("assets");if(!AS)throw{code:"sem_anexo"};const up=await AS.upload(file);const v=fd.valor!==undefined&&fd.valor!==""?+fd.valor:null;
+    try{AS=AS||await cap("assets");if(!AS)throw{code:"sem_anexo"};const up=await AS.upload(file);const v=fd.valor!==undefined&&fd.valor!==""?num(fd.valor):null;
       await rotSave(it,{assetId:up.id,nome:file.name,obs:fd.obs||"",valor:v,semMov:false});
-      if(it.campo&&v!=null){if(it.campo[0]==="saldo")await S.db.doc("config/caixa").set({saldo:v,data:ontemUtil()});if(it.campo[0]==="getnet")await S.db.doc("config/getnet").set({valor:v,data:HOJE})}
-      dlg.close();toast("Anexado")}catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar":"Erro ("+(err.code||"")+")")}};dlg.showModal()}
+      if(it.campo&&v!=null){if(it.campo[0]==="saldo"){const ant=saldoHoje();if(!isFinite(v)||(Math.abs(ant)>1000&&(Math.abs(v)>Math.abs(ant)*5)))throw{code:"valor_suspeito"};await S.db.doc("config/caixa").set({saldo:v,data:ontemUtil()})}if(it.campo[0]==="getnet")await S.db.doc("config/getnet").set({valor:v,data:HOJE})}
+      dlg.close();toast("Anexado")}catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar":err.code==="valor_suspeito"?"Saldo muito diferente do esperado: confira vírgula e ponto":"Erro ("+(err.code||"")+")")}};dlg.showModal()}
 document.body.addEventListener("click",async e=>{const b=e.target.closest("[data-rup],[data-rsm]");if(!b)return;if(S.ro)return toast("Somente leitura");
   const it=ROT.find(x=>x.id===(b.dataset.rup||b.dataset.rsm));if(b.dataset.rup)openRotUp(it);else{try{await rotSave(it,{semMov:true,nome:"",assetId:null,valor:null});toast("Marcado sem movimento")}catch(err){toast("Erro")}}});
 
@@ -521,7 +523,7 @@ function renderVendas(){const P=S.vp,pl=planoVendas(),m0=pl[0];const mn=m=>pd(m+
   $("#vd-prem").innerHTML=[["min","Saldo mínimo em caixa (R$)",P.min,1],["com","Comissão (%)",P.com*100,.01],["das","Alíquota do Simples (%)",P.das*100,.01],["taxa","Taxa média do cartão (%)",P.taxa*100,.01],["prazo","Prazo do cartão (dias)",P.prazo,1],["cmv","Custo da mercadoria (% do preço)",P.cmv*100,.1],["estoque","Estoque já pago, em valor de venda (R$)",P.estoque,1]].map(([n,l,v,st])=>`<label>${l}<input type="number" step="${st}" id="vp-${n}" value="${+(+v).toFixed(2)}"></label>`).join("")}
 $("#vd-save").onclick=async()=>{if(S.ro)return toast("Somente leitura");const g=n=>+$("#vp-"+n).value;const d={...S.vp,min:g("min"),com:g("com")/100,das:g("das")/100,taxa:g("taxa")/100,prazo:g("prazo"),cmv:g("cmv")/100,estoque:g("estoque"),estoqueData:HOJE};try{await S.db.doc("config/vendas").set(d);toast("Premissas salvas")}catch(e){toast("Erro")}};
 function openVenda(){F.innerHTML=`<h2>Registrar venda</h2><div class="form">
-  <label>Data<input type="date" name="data" required value="${HOJE}"></label><label>Valor da venda (R$)<input type="number" step="0.01" min="0" name="bruto" required></label>
+  <label>Data<input type="date" name="data" required value="${HOJE}"></label><label>Valor da venda (R$)<input type="text" inputmode="decimal" placeholder="0,00" min="0" name="bruto" required></label>
   <label class="full">Cliente<input name="cliente" required></label><label>NF<input name="nf"></label>
   <label>Forma de pagamento<select name="forma" id="vf"><option value="pix">PIX / dinheiro (já recebido)</option><option value="boleto">Boleto</option><option value="cartao">Cartão de crédito</option><option value="debito">Cartão de débito</option></select></label>
   <label id="vf-par">Parcelas<input type="number" name="parcelas" min="1" max="12" value="1"></label><label id="vf-pz">1º vencimento em (dias)<input type="number" name="prazo" min="0" value="28"></label>
@@ -529,7 +531,7 @@ function openVenda(){F.innerHTML=`<h2>Registrar venda</h2><div class="form">
   <label class="chk full"><input type="checkbox" name="das" checked> Provisiona o DAS de ${fmtPct(S.vp.das)} (dia 20 do mês seguinte)</label></div>
   <div class="row"><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri" id="ok">Registrar</button></div>`;
   const sync=()=>{const f=$("#vf").value;$("#vf-par").hidden=!(f==="boleto"||f==="cartao");$("#vf-pz").hidden=f!=="boleto"};$("#vf").onchange=sync;sync();$("#cancel").onclick=()=>dlg.close();
-  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const P=S.vp,b=+fd.bruto,n=(fd.forma==="boleto"||fd.forma==="cartao")?Math.max(1,+fd.parcelas||1):1;const ok=$("#ok");ok.disabled=true;
+  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const P=S.vp,b=num(fd.bruto),n=(fd.forma==="boleto"||fd.forma==="cartao")?Math.max(1,+fd.parcelas||1):1;const ok=$("#ok");ok.disabled=true;
     try{const vref=S.db.collection("vendas").doc();const vid=vref.id,now=new Date().toISOString(),ids=[];const base={categoria:"Vendas a Classificar",doc:fd.nf?"NF "+fd.nf:"",provisao:false,vendaId:vid,criadoEm:now,obs:"Gerado pela venda registrada"};
       const addT=async t=>{const r=S.db.collection("titulos").doc();await r.set({...base,...t});ids.push(r.id)};
       if(fd.forma==="pix")await addT({tipo:"receber",descricao:"Venda "+fd.cliente+" – PIX",contraparte:fd.cliente,valor:b,venc:fd.data,status:"pago",pagoEm:fd.data,valorPago:b});
@@ -617,7 +619,7 @@ function openTit(t,tipo){t=t||{tipo,venc:HOJE,categoria:CATS[tipo][0]};const nov
   <label class="full">Descrição<input name="descricao" required value="${esc(t.descricao)}"></label>
   <label>${t.tipo==="pagar"?"Fornecedor":"Cliente"}<input name="contraparte" value="${esc(t.contraparte)}"></label>
   <label>Categoria<select name="categoria">${opts(t.tipo,t.categoria)}</select></label>
-  <label>Valor (R$)<input name="valor" type="number" step="0.01" min="0" required value="${esc(t.valor)}"></label>
+  <label>Valor (R$)<input name="valor" type="text" inputmode="decimal" placeholder="0,00" min="0" required value="${esc(t.valor)}"></label>
   <label>Vencimento<input name="venc" type="date" required value="${esc(t.venc)}"></label>
   <label>Documento (NF, boleto)<input name="doc" value="${esc(t.doc)}"></label>
   ${novo?`<label>Repetir por (meses)<input name="rep" type="number" min="1" max="36" value="1"></label>`:`<label></label>`}
@@ -626,7 +628,7 @@ function openTit(t,tipo){t=t||{tipo,venc:HOJE,categoria:CATS[tipo][0]};const nov
   <div class="row">${novo?"":`<button type="button" class="btn" id="del" style="margin-right:auto">Excluir</button>`}<button type="button" class="btn" value="x" id="cancel">Cancelar</button><button class="btn pri">Salvar</button></div>`;
   $("#cancel").onclick=()=>dlg.close();
   if(!novo)$("#del").onclick=()=>confirmBox(`Excluir "${t.descricao}" de ${brl(+t.valor)}? Isso não pode ser desfeito.`,async()=>{await S.db.doc("titulos/"+t.id).delete();toast("Título excluído")});
-  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const base={tipo:t.tipo,descricao:fd.descricao.trim(),contraparte:fd.contraparte.trim(),categoria:fd.categoria,valor:Math.round(+fd.valor*100)/100,venc:fd.venc,doc:fd.doc.trim(),obs:fd.obs.trim(),provisao:!!fd.provisao,fixo:!!fd.fixo,status:t.status||"aberto",atualizadoEm:new Date().toISOString()};
+  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const base={tipo:t.tipo,descricao:fd.descricao.trim(),contraparte:fd.contraparte.trim(),categoria:fd.categoria,valor:Math.round(num(fd.valor)*100)/100,venc:fd.venc,doc:fd.doc.trim(),obs:fd.obs.trim(),provisao:!!fd.provisao,fixo:!!fd.fixo,status:t.status||"aberto",atualizadoEm:new Date().toISOString()};
     try{if(novo){const n=Math.max(1,+fd.rep||1);for(let i=0;i<n;i++){const d=pd(base.venc);const v=iso(new Date(d.getFullYear(),d.getMonth()+i,Math.min(d.getDate(),new Date(d.getFullYear(),d.getMonth()+i+1,0).getDate())));
         await S.db.collection("titulos").doc().set({...base,venc:v,descricao:n>1?base.descricao+` (${i+1}/${n})`:base.descricao,criadoEm:new Date().toISOString()})}}
       else {const{id:_i,...rest}=t;await S.db.doc("titulos/"+t.id).set({...rest,...base})};dlg.close();toast("Salvo")}catch(err){toast("Não foi possível salvar: "+(err.code||"erro"))}};
@@ -642,7 +644,7 @@ function openComp(t0){let file=null;const pagar=S.tit.filter(t=>t.status!=="pago
   <div class="form">
   ${t0?`<input type="hidden" name="tid" value="${esc(t0.id)}">`:`<label class="full">Este pagamento é de<select name="tid" id="tid">${optT("")}</select></label>`}
   <label>Data<input type="date" name="pagoEm" id="fdata" required value="${HOJE}"></label>
-  <label>Valor pago (R$)<input type="number" step="0.01" min="0" name="valorPago" id="fvalor" required value="${t0?esc(t0.valor):""}"></label>
+  <label>Valor pago (R$)<input type="text" inputmode="decimal" placeholder="0,00" min="0" name="valorPago" id="fvalor" required value="${t0?esc(t0.valor):""}"></label>
   <label class="full nova">Favorecido<input name="contraparte" id="ffav"></label>
   <label class="full nova">Categoria<select name="categoria">${opts("pagar","Outras Despesas Fixas")}</select></label>
   <label class="full">Justificativa<textarea name="justificativa" rows="3" required placeholder="O que foi pago e por quê. Ex.: 2 SSDs 480GB para revisar notebooks do lote VOKE"></textarea></label></div>
@@ -655,8 +657,8 @@ function openComp(t0){let file=null;const pagar=S.tit.filter(t=>t.status!=="pago
     try{let comp=null;if(file){AS=AS||await cap("assets");if(!AS)throw{code:"sem_anexo"};const up=await AS.upload(file);comp={id:up.id,url:up.url,nome:file.name,tipo:up.contentType,em:new Date().toISOString()}}
       const now=new Date().toISOString();
       if(fd.tid){const t=S.tit.find(x=>x.id===fd.tid);const comps=[...(t.comprovantes||[])];if(comp)comps.push(comp);
-        await S.db.doc("titulos/"+t.id).update({status:"pago",pagoEm:fd.pagoEm,valorPago:+fd.valorPago,justificativa:fd.justificativa.trim(),comprovantes:comps,atualizadoEm:now})}
-      else await S.db.collection("titulos").doc().set({tipo:"pagar",descricao:fd.justificativa.trim().slice(0,80),contraparte:(fd.contraparte||"").trim(),categoria:fd.categoria,valor:+fd.valorPago,venc:fd.pagoEm,status:"pago",pagoEm:fd.pagoEm,valorPago:+fd.valorPago,justificativa:fd.justificativa.trim(),comprovantes:comp?[comp]:[],doc:"",obs:"Lançado pelo comprovante",provisao:false,criadoEm:now});
+        await S.db.doc("titulos/"+t.id).update({status:"pago",pagoEm:fd.pagoEm,valorPago:num(fd.valorPago),justificativa:fd.justificativa.trim(),comprovantes:comps,atualizadoEm:now})}
+      else await S.db.collection("titulos").doc().set({tipo:"pagar",descricao:fd.justificativa.trim().slice(0,80),contraparte:(fd.contraparte||"").trim(),categoria:fd.categoria,valor:num(fd.valorPago),venc:fd.pagoEm,status:"pago",pagoEm:fd.pagoEm,valorPago:num(fd.valorPago),justificativa:fd.justificativa.trim(),comprovantes:comp?[comp]:[],doc:"",obs:"Lançado pelo comprovante",provisao:false,criadoEm:now});
       dlg.close();toast(comp?"Comprovante salvo e baixa registrada":"Baixa registrada")}
     catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar arquivos: peça acesso de editor":"Não foi possível salvar ("+(err.code||"erro")+")")}};
   dlg.showModal()}
@@ -679,14 +681,14 @@ function openRec(r){r=r||{tipo:"pagar",dia:10,ativo:true,categoria:CATS.pagar[0]
   <label>Tipo<select name="tipo" id="rtipo"><option value="pagar" ${r.tipo==="pagar"?"selected":""}>A pagar</option><option value="receber" ${r.tipo==="receber"?"selected":""}>A receber</option></select></label>
   <label>Categoria<select name="categoria" id="rcat">${opts(r.tipo,r.categoria)}</select></label>
   <label>Fornecedor / cliente<input name="contraparte" value="${esc(r.contraparte)}"></label>
-  <label>Valor (R$)<input name="valor" type="number" step="0.01" required value="${esc(r.valor)}"></label>
+  <label>Valor (R$)<input name="valor" type="text" inputmode="decimal" placeholder="0,00" required value="${esc(r.valor)}"></label>
   <label>Dia do mês<input name="dia" type="number" min="1" max="31" required value="${esc(r.dia)}"></label>
   <label>A partir de<input name="inicio" type="month" value="${esc(r.inicio)}"></label><label>Repete a cada<select name="intervalo">${[[1,"mês"],[2,"2 meses"],[3,"3 meses (trimestral)"],[6,"6 meses"],[12,"12 meses (anual)"]].map(([n,l])=>`<option value="${n}" ${(+r.intervalo||1)===n?"selected":""}>${l}</option>`).join("")}</select></label>
   <label class="chk full"><input type="checkbox" name="ativo" ${r.ativo?"checked":""}> Ativa</label><label class="chk full"><input type="checkbox" name="antecipa" ${r.antecipa?"checked":""}> Se cair em fim de semana ou feriado, antecipar para o dia útil anterior (impostos, FGTS)</label></div>
   <div class="row">${novo?"":`<button type="button" class="btn" id="del" style="margin-right:auto">Excluir</button>`}<button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri">Salvar</button></div>`;
   $("#rtipo").onchange=e=>{$("#rcat").innerHTML=opts(e.target.value)};$("#cancel").onclick=()=>dlg.close();
   if(!novo)$("#del").onclick=()=>confirmBox(`Excluir a recorrência "${r.descricao}"?`,()=>S.db.doc("recorrentes/"+r.id).delete());
-  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const d={tipo:fd.tipo,descricao:fd.descricao.trim(),categoria:fd.categoria,contraparte:fd.contraparte.trim(),valor:+fd.valor,dia:+fd.dia,inicio:fd.inicio,ativo:!!fd.ativo,antecipa:!!fd.antecipa,intervalo:+fd.intervalo||1};
+  F.onsubmit=async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(F));const d={tipo:fd.tipo,descricao:fd.descricao.trim(),categoria:fd.categoria,contraparte:fd.contraparte.trim(),valor:num(fd.valor),dia:+fd.dia,inicio:fd.inicio,ativo:!!fd.ativo,antecipa:!!fd.antecipa,intervalo:+fd.intervalo||1};
     try{await(novo?S.db.collection("recorrentes").doc():S.db.doc("recorrentes/"+r.id)).set(d);dlg.close();toast("Salvo")}catch(err){toast("Erro: "+(err.code||""))}};dlg.showModal()}
 
 document.body.addEventListener("click",e=>{const b=e.target.closest("[data-new],[data-edit],[data-baixa],[data-estorno],[data-redit],.al");if(!b)return;
@@ -704,8 +706,8 @@ $("#gen").onclick=()=>{const ym=$("#gen-m").value;if(!ym||S.ro)return;const ex=n
     await S.db.collection("titulos").doc().set({tipo:r.tipo,descricao:r.descricao,contraparte:r.contraparte||"",categoria:r.categoria,valor:+r.valor,venc:(v=>r.antecipa?util(v):v)(ym+"-"+String(Math.min(r.dia,dim)).padStart(2,"0")),status:"aberto",recId:r.id,doc:"",obs:"Gerado da recorrência",provisao:false,criadoEm:new Date().toISOString()})}toast(todo.length+" título(s) gerado(s)")})};
 $("#hz").onchange=e=>{S.hz=+e.target.value;render()};
 for(const o of["atr","prov","rec"])$("#opt-"+o).onchange=e=>{S.opt[o]=e.target.checked;try{localStorage.setItem("tv-opt",JSON.stringify(S.opt))}catch(x){}render()};
-$("#gn-save").onclick=async()=>{if(S.ro)return toast("Somente leitura");try{await S.db.doc("config/getnet").set({valor:+$("#gn-valor").value,data:$("#gn-data").value});toast("Getnet salvo")}catch(err){toast("Erro: "+(err.code||""))}};
-$("#cfg-save").onclick=async()=>{if(S.ro)return toast("Somente leitura");try{await S.db.doc("config/caixa").set({saldo:+$("#cfg-saldo").value,data:$("#cfg-data").value});toast("Saldo salvo")}catch(err){toast("Erro: "+(err.code||""))}};
+$("#gn-save").onclick=async()=>{if(S.ro)return toast("Somente leitura");try{await S.db.doc("config/getnet").set({valor:num($("#gn-valor").value),data:$("#gn-data").value});toast("Getnet salvo")}catch(err){toast("Erro: "+(err.code||""))}};
+$("#cfg-save").onclick=async()=>{if(S.ro)return toast("Somente leitura");try{const v=num($("#cfg-saldo").value);if(!isFinite(v))return toast("Valor inválido");if(Math.abs(saldoHoje())>1000&&Math.abs(v)>Math.abs(saldoHoje())*5)return toast("Saldo muito diferente do esperado: confira vírgula e ponto");await S.db.doc("config/caixa").set({saldo:num($("#cfg-saldo").value),data:$("#cfg-data").value});toast("Saldo salvo")}catch(err){toast("Erro: "+(err.code||""))}};
 
 function resumo(){const L=[`*Financeiro Tech Você – ${br(HOJE)}*`,`Saldo hoje: ${k(saldoHoje())}`];const{min}=serie(S.hz);L.push(`Menor saldo (${S.hz}d): ${k(min.s)} em ${br(min.d)}`);
   for(const[n,l]of alertList()){if(!l.length)continue;L.push("",`*${n}*`);for(const t of l)L.push(`${br(t.venc)} ${t.tipo==="pagar"?"🔴 pagar":"🟢 receber"} ${t.contraparte||t.descricao} – ${brl(+t.valor)}`)}return L.join("\n")}
