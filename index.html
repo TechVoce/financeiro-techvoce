@@ -430,26 +430,89 @@ const loadJS=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="$
 const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",XLSXJS="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
 async function pdfLinhas(file){await loadJS(PDFJS);pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;const out=[];
-  for(let n=1;n<=Math.min(pdf.numPages,3);n++){const pg=await pdf.getPage(n);const tc=await pg.getTextContent();const L={};
+  for(let n=1;n<=pdf.numPages;n++){const pg=await pdf.getPage(n);const tc=await pg.getTextContent();const L={};
     for(const it of tc.items){if(!it.str.trim())continue;const y=Math.round(it.transform[5]/2)*2;(L[y]=L[y]||[]).push(it)}
     Object.keys(L).map(Number).sort((a,b)=>b-a).forEach(y=>out.push(L[y].sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str).join(" ").replace(/\s+/g," ").trim()))}
   return out}
 const valBR=s=>{const neg=/-\s*R\$|R\$\s*-/.test(s);const v=num(s.replace(/[^\d.,]/g,""));return neg?-v:v};
 async function lerExtrato(file){const L=await pdfLinhas(file);if(!L.some(l=>/santander/i.test(l)))throw new Error("O arquivo não parece um extrato do Santander.");
   const ln=L.find(l=>/^\d{2}\/\d{2}\/\d{4}\b/.test(l)&&(l.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g)||[]).length>=2);if(!ln)throw new Error("Não encontrei o saldo no extrato.");
-  const vs=ln.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g);const d=ln.slice(0,10);return{valor:valBR(vs[vs.length-1]),data:d.slice(6)+"-"+d.slice(3,5)+"-"+d.slice(0,2),linha:ln}}
+  const vs=ln.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g);const d=ln.slice(0,10);return{valor:valBR(vs[vs.length-1]),data:d.slice(6)+"-"+d.slice(3,5)+"-"+d.slice(0,2),linha:ln,movs:movsExtrato(L)}}
 async function lerGetnet(file){await loadJS(XLSXJS);const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const ws=wb.Sheets["Simplificado"]||wb.Sheets[wb.SheetNames[0]];
   const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});let valor=null,data=null;
   for(const r of rows){const i=r.findIndex(c=>typeof c==="string"&&/agenda livre/i.test(c));if(i>=0&&valor==null){const n=r.slice(i+1).find(c=>typeof c==="number");if(n!=null)valor=n}
     for(const c of r)if(typeof c==="string"){const m=c.match(/Data Extrato:\s*(\d{2})\/(\d{2})\/(\d{4})/);if(m)data=`${m[3]}-${m[2]}-${m[1]}`}}
-  if(valor==null)throw new Error("Não encontrei a agenda livre na planilha da Getnet.");return{valor,data:data||HOJE}}
+  if(valor==null)throw new Error("Não encontrei a agenda livre na planilha da Getnet.");return{valor,data:data||HOJE,agenda:agendaGetnet(wb)}}
+/* ---- conciliação automática pelo extrato ---- */
+const CORTE_CONC="2026-12-01";
+function movsExtrato(L){const out=[];let prev="";
+  for(const l of L){const m=l.match(/^(\d{2})\/(\d{2})\/(\d{4})\b/);const amts=l.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g)||[];
+    if(m&&amts.length>=2){const data=`${m[3]}-${m[2]}-${m[1]}`;let desc=l.slice(10,l.indexOf(amts[amts.length-2])).trim();if(!/[A-Za-zÀ-ú]{3}/.test(desc))desc=(prev+" "+desc).trim();
+      out.push({data,desc,valor:valBR(amts[amts.length-2]),saldo:valBR(amts[amts.length-1])})}
+    prev=(m||amts.length)?"":l}
+  return out}
+function catBanco(desc,cr){const d=desc.toUpperCase();
+  if(/VINDI/.test(d))return["Frete de Entrega","Vindi Pagamentos Online"];
+  if(/TARIFA|JUROS|IOF|ENCARGO|ANUIDADE/.test(d))return["Juros e Tarifas Bancárias","Santander"];
+  if(cr&&/REMUNERA|RENDIMENTO|CONTAMAX|APLIC/.test(d))return["Receitas Financeiras","Santander"];
+  if(cr&&/38372267|MAREE|SHOPEE/.test(d))return["Venda Seminovos Shopee","Shopee"];
+  if(/GETNET/.test(d))return["Vendas a Classificar","Getnet"];
+  if(!cr&&/MARKETPLACE|PARAFUSO|KABUM|MERCADO ?LIVRE|ALIEXPRESS|PECAS|PEÇAS/.test(d))return["Peças e Revisão",desc.replace(/^PIX ENVIADO /i,"")];
+  if(!cr&&/SIMPLES|DAS |DARF|RECEITA FED/.test(d))return["Impostos sobre Vendas","Receita Federal"];
+  return[cr?"Vendas a Classificar":"Outras Despesas Fixas",desc.replace(/^PIX (ENVIADO|RECEBIDO) /i,"")]}
+const dd=(a,b)=>Math.round((pd(a)-pd(b))/864e5);
+const toks=s=>String(s||"").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g,"").split(/[^A-Z0-9]+/).filter(w=>w.length>3);
+function acharTitulo(mv,usados){const cr=mv.valor>0,v=Math.abs(mv.valor),tipo=cr?"receber":"pagar",dt=toks(mv.desc);
+  const ab=S.tit.filter(t=>!usados.has(t.id)&&t.tipo===tipo&&t.status!=="pago");
+  const score=t=>{const g=dd(mv.data,t.venc);if(g<(cr?-10:-15)||g>(cr?60:20))return-1;let s=100-Math.abs(g);if(toks(t.contraparte+" "+t.descricao).some(w=>dt.includes(w)))s+=50;return s};
+  let best=null,bs=-1;for(const t of ab){if(Math.abs(+t.valor-v)>0.05)continue;const s=score(t);if(s>bs){bs=s;best=t}}
+  if(best)return[best];
+  if(dt.length){for(const t of ab){const tt=toks(t.contraparte+" "+t.descricao);if(!tt.some(w=>dt.includes(w)))continue;if(Math.abs(+t.valor-v)>Math.max(1,+t.valor*0.25))continue;const s=score(t);if(s>bs){bs=s;best=t}}if(best)return[best]}
+  if(cr&&/COB|BOLETO|LIQUIDA/i.test(mv.desc)){const bol=ab.filter(t=>/boleto/i.test(t.doc||"")&&dd(mv.data,t.venc)>=-5&&dd(mv.data,t.venc)<=60).slice(0,14);
+    const n=bol.length;for(let k=2;k<=Math.min(4,n);k++){const idx=[...Array(k).keys()];
+      while(true){const tot=idx.reduce((a,i)=>a+ +bol[i].valor,0);if(Math.abs(tot-v)<=0.05)return idx.map(i=>bol[i]);
+        let j=k-1;while(j>=0&&idx[j]===n-k+j)j--;if(j<0)break;idx[j]++;for(let x=j+1;x<k;x++)idx[x]=idx[x-1]+1}}}
+  return null}
+async function conciliar(movs,base0){const cfgRef=S.db.doc("config/extrato");const snap=await cfgRef.get();const feitos=new Set((snap.exists&&snap.data().keys)||[]);
+  const res={baixados:[],criados:[],jaTinha:0};const usados=new Set();const now=new Date().toISOString();
+  const corte=base0&&base0>CORTE_CONC?base0:CORTE_CONC;const lista=movs.filter(m=>m.data>=corte&&m.valor).sort((a,b)=>a.data<b.data?-1:a.data>b.data?1:0);
+  for(const mv of lista){const key=mv.data+"|"+mv.valor.toFixed(2)+"|"+mv.saldo.toFixed(2);if(feitos.has(key)){res.jaTinha++;continue}
+    const cr=mv.valor>0,v=Math.abs(mv.valor),tipo=cr?"receber":"pagar";
+    const ja=S.tit.find(t=>!usados.has(t.id)&&t.status==="pago"&&t.tipo===tipo&&t.pagoEm===mv.data&&Math.abs((+t.valorPago||+t.valor)-v)<=0.05);
+    if(ja){usados.add(ja.id);feitos.add(key);res.jaTinha++;continue}
+    const hit=acharTitulo(mv,usados);
+    if(hit){for(const t of hit){usados.add(t.id);await S.db.doc("titulos/"+t.id).update({status:"pago",pagoEm:mv.data,valorPago:hit.length>1?+t.valor:v,extratoRef:key,obs:((t.obs?t.obs+" · ":"")+"Baixa automática pelo extrato ("+mv.desc.slice(0,60)+")"),atualizadoEm:now});res.baixados.push({t,mv})}}
+    else{const[cat,cp]=catBanco(mv.desc,cr);const ref=S.db.collection("titulos").doc();
+      await ref.set({tipo,descricao:mv.desc.slice(0,90)||"Movimento do extrato",contraparte:cp.slice(0,60),categoria:cat,valor:v,venc:mv.data,status:"pago",pagoEm:mv.data,valorPago:v,doc:"",provisao:false,extratoRef:key,
+        obs:"Lançado automaticamente pelo extrato"+(/Classificar|Outras Despesas/.test(cat)?" · CLASSIFICAR":""),criadoEm:now});usados.add(ref.id);res.criados.push({cat,mv});
+      {const est=S.tit.find(t=>t.tipo===tipo&&t.status!=="pago"&&t.categoria===cat&&(cr?/estimad|pendente/i.test(t.descricao):/estimativa/i.test(t.descricao)&&t.venc.slice(0,7)===mv.data.slice(0,7)));
+        if(est){const nv=Math.max(0,Math.round((+est.valor-v)*100)/100);await S.db.doc("titulos/"+est.id).update({valor:nv,obs:"Estimativa reduzida pelos gastos reais lançados do extrato"});est.valor=nv}}}
+    feitos.add(key)}
+  await cfgRef.set({keys:[...feitos].slice(-3000),atualizadoEm:now});return res}
+function mostrarConc(res,lido){const it=x=>`<li>${br(x.mv.data)} · ${esc(x.mv.desc.slice(0,50))} · <b>${brl(x.mv.valor)}</b>${x.t?` → baixou <i>${esc(x.t.contraparte||x.t.descricao)}</i>`:` → lançado em <i>${esc(x.cat)}</i>`}</li>`;
+  F.innerHTML=`<h2>Extrato conciliado</h2><p>Saldo lido: <b>${brl(lido.valor)}</b> em ${br(lido.data)}.</p>
+  <h3 style="margin-top:12px">${res.baixados.length} baixa(s) automática(s)</h3><ul class="small" style="padding-left:18px">${res.baixados.map(it).join("")||"<li>Nenhuma</li>"}</ul>
+  <h3 style="margin-top:12px">${res.criados.length} lançamento(s) novo(s)</h3><ul class="small" style="padding-left:18px">${res.criados.map(it).join("")||"<li>Nenhum</li>"}</ul>
+  <p class="small">${res.jaTinha} movimento(s) já estavam lançados. Lançamentos marcados CLASSIFICAR podem ter a categoria ajustada em A pagar / A receber.</p>
+  <div class="row"><button class="btn pri">Fechar</button></div>`;F.onsubmit=e=>{e.preventDefault();dlg.close()};if(!dlg.open)dlg.showModal()}
+
+/* agenda Getnet: substitui os recebíveis Getnet em aberto pela agenda livre do arquivo */
+function agendaGetnet(wb){const ws=wb.Sheets["Detalhado"];if(!ws)return null;const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});const ag={};let cur=null;
+  const toISO=v=>{if(typeof v==="string"&&/^\d{2}\/\d{2}\/\d{4}/.test(v))return v.slice(6,10)+"-"+v.slice(3,5)+"-"+v.slice(0,2);return null};
+  for(const r of rows){const hd=toISO(r[1]),vc=toISO(r[10]);if(hd&&vc){cur=vc;continue}
+    if(cur&&typeof r[2]==="string"&&/agenda livre/i.test(r[2])&&typeof r[13]==="number")ag[cur]=(ag[cur]||0)+r[13]}
+  const out=Object.entries(ag).filter(([d,v])=>v>0.004).map(([d,v])=>({d,v:Math.round(v*100)/100})).sort((a,b)=>a.d<b.d?-1:1);return out.length?out:null}
+async function syncGetnet(ag,dataAgenda){const now=new Date().toISOString();let rem=0,cri=0;
+  for(const t of S.tit.filter(t=>t.tipo==="receber"&&t.status!=="pago"&&/getnet/i.test(t.contraparte||"")&&t.venc>=dataAgenda&&!t.vendaId)){await S.db.doc("titulos/"+t.id).delete();rem++}
+  for(const a of ag){if(a.d<dataAgenda)continue;await S.db.collection("titulos").doc().set({tipo:"receber",descricao:"Recebíveis de cartão – agenda livre",contraparte:"Getnet",categoria:"Vendas a Classificar",valor:a.v,venc:a.d,status:"aberto",doc:"",provisao:false,obs:"Agenda Getnet de "+br(dataAgenda)+" (parte cedida/antecipada excluída)",criadoEm:now});cri++}
+  return{rem,cri}}
 function openRotUp(it){let file=null;F.innerHTML=`<h2>${esc(it.t)}</h2><p class="small">${esc(it.d)}</p>
   <label class="drop"><input type="file" id="rf" accept="image/*,application/pdf,.xlsx,.xls,.csv,.zip,.xml" hidden><span id="rft">Escolher arquivo ou tirar foto</span></label>
   <p class="small" id="rmsg">${it.id==="extrato"?"O saldo é lido sozinho do PDF do extrato.":it.id==="getnet"?"O valor disponível para antecipar é lido sozinho da planilha da Getnet.":""}</p>
   <div class="form"><label class="full">Observação<input name="obs" placeholder="Opcional"></label></div>
   <div class="row"><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri" id="ok">Salvar</button></div>`;
   $("#cancel").onclick=()=>dlg.close();$("#rf").onchange=e=>{file=e.target.files[0];if(file)$("#rft").textContent=file.name};
-  F.onsubmit=async e=>{e.preventDefault();if(!file){toast("Escolha o arquivo");return}const fd=Object.fromEntries(new FormData(F));const ok=$("#ok"),msg=$("#rmsg");ok.disabled=true;ok.textContent="Lendo…";
+  F.onsubmit=async e=>{e.preventDefault();if(!file){toast("Escolha o arquivo");return}const fd=Object.fromEntries(new FormData(F));const ok=$("#ok"),msg=$("#rmsg");ok.disabled=true;ok.textContent="Lendo…";const base0=S.cfg.data;
     let lido=null,aviso="";
     try{if(it.id==="extrato")lido=await lerExtrato(file);else if(it.id==="getnet")lido=await lerGetnet(file)}catch(err){aviso=err.message||"Não consegui ler o arquivo."}
     if(lido&&it.id==="extrato"){const ant=saldoHoje();if(!isFinite(lido.valor)||(Math.abs(ant)>1000&&Math.abs(lido.valor)>Math.abs(ant)*5)){aviso="O saldo lido ("+brl(lido.valor)+") está muito diferente do esperado e não foi aplicado.";lido=null}}
@@ -458,6 +521,8 @@ function openRotUp(it){let file=null;F.innerHTML=`<h2>${esc(it.t)}</h2><p class=
       await rotSave(it,{assetId:up.id,nome:file.name,obs:fd.obs||"",valor:lido?lido.valor:null,semMov:false});
       if(lido&&it.id==="extrato")await S.db.doc("config/caixa").set({saldo:lido.valor,data:lido.data});
       if(lido&&it.id==="getnet")await S.db.doc("config/getnet").set({valor:lido.valor,data:lido.data});
+      if(lido&&it.id==="getnet"&&lido.agenda){ok.textContent="Atualizando agenda…";const r=await syncGetnet(lido.agenda,lido.data);dlg.close();toast("Getnet lida: "+brl(lido.valor)+" disponível · "+r.cri+" recebimentos da agenda atualizados");return}
+      if(lido&&it.id==="extrato"&&lido.movs&&lido.movs.length){ok.textContent="Conciliando…";const res=await conciliar(lido.movs,base0);mostrarConc(res,lido);return}
       if(aviso){msg.textContent="Arquivo guardado, mas: "+aviso;msg.className="small wrn";ok.disabled=false;ok.textContent="Fechar";F.onsubmit=ev=>{ev.preventDefault();dlg.close()};return}
       dlg.close();toast(lido?(it.id==="extrato"?"Extrato lido: saldo "+brl(lido.valor)+" em "+br(lido.data):"Getnet lida: "+brl(lido.valor)+" disponível"):"Anexado")}
     catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar":"Erro ao enviar ("+(err.code||err.message||"")+")")}};dlg.showModal()}
