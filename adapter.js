@@ -1,6 +1,6 @@
 /* Tech Você Financeiro – conexão com Supabase (login, banco compartilhado em tempo real e comprovantes) */
 (()=>{
-const cfg=(()=>{try{return JSON.parse(localStorage.getItem("tv-sb-config")||"null")}catch(e){return null}})()||window.TV_SUPABASE||null;
+const cfg=window.TV_SUPABASE||(()=>{try{return JSON.parse(localStorage.getItem("tv-sb-config")||"null")}catch(e){return null}})()||null;
 let readyRes;const ready=new Promise(r=>readyRes=r);
 const D={};const subs=new Set();const notify=()=>subs.forEach(f=>{try{f()}catch(e){}});
 let sb=null,user=null;
