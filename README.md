@@ -1,13 +1,15 @@
 # Financeiro Tech Você
 
-Sistema de caixa projetado, contas a pagar e a receber, rotina diária, previsão de vendas e DRE.
-Página única (`index.html`), sem servidor: os dados ficam no navegador de quem usa.
+Caixa projetado, contas a pagar e a receber, rotina diária, previsão de vendas e DRE.
+Site estático (GitHub Pages) + banco de dados Supabase com login. Nenhum dado financeiro fica neste repositório.
 
-## Publicar no GitHub Pages
-1. Crie um repositório e envie `index.html` e este `README.md`.
-2. Settings > Pages > Branch `main`, pasta `/ (root)` > Save.
-3. O endereço fica `https://<usuario>.github.io/<repositorio>/`.
+## Arquivos
+- `index.html` – o sistema
+- `adapter.js` – conexão com o Supabase (login, dados em tempo real, comprovantes)
+- `config.js` – URL e chave pública (anon) do projeto Supabase
+- `1-estrutura.sql` – tabelas, permissões e pasta de comprovantes (rodar uma vez no SQL Editor)
 
-## Dados
-Este repositório **não contém dados financeiros**. Para carregar os dados, abra o sistema e use
-**Importar JSON** no rodapé com o arquivo exportado. Não suba o JSON de dados para um repositório público.
+## Segurança
+- Só usuários cadastrados em Authentication > Users conseguem ler ou gravar (RLS).
+- Desligue o cadastro aberto: Authentication > Sign In / Providers > Email > desmarcar "Allow new users to sign up".
+- A chave anon é pública por natureza; a proteção vem do login + RLS.

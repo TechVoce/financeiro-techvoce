@@ -92,25 +92,9 @@ table.fd{border-collapse:separate;border-spacing:0;font-size:13px;width:max-cont
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:last-child{grid-column:1/-1}.fd th:first-child,.fd td:first-child{min-width:118px;max-width:140px;white-space:normal}}
 @media(max-width:600px){dialog{width:100vw;max-width:100vw;max-height:92vh;margin:auto 0 0;border-radius:14px 14px 0 0;padding:16px}.kpi b{font-size:22px}.kpi{padding:10px 12px}nav{overflow-x:auto;flex-wrap:nowrap}nav button{flex:none;padding:10px}.bar>*{flex:1 1 100%}.wrap{padding-bottom:90px}.card{padding:14px}.fig{min-height:240px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mut)}.stack td:empty{display:none}.form{grid-template-columns:1fr}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
-<script>
-/* Modo local: os dados ficam no navegador (localStorage), começando pelo retrato de 03/12/2026. */
-(()=>{const KEY="tv-financeiro-db-20261203-12h",SEED={};
-let D;try{D=JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){}if(!D){D=JSON.parse(JSON.stringify(SEED));try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}}
-const subs=new Set();const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}setTimeout(()=>subs.forEach(f=>f()),0)};
-const snap=(id,d)=>({id,exists:d!==undefined,data:()=>d,metadata:{fromCache:false,hasPendingWrites:false}});
-const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-function doc(p){const id=p.split("/").pop();return{id,path:p,get:async()=>snap(id,D[p]),set:async d=>{D[p]=JSON.parse(JSON.stringify(d));save()},update:async d=>{if(!D[p])throw{code:"invalid_argument"};Object.assign(D[p],JSON.parse(JSON.stringify(d)));save()},delete:async()=>{delete D[p];save()},
- onSnapshot(n){const f=()=>n(snap(id,D[p]));subs.add(f);setTimeout(f,0);return()=>subs.delete(f)},collection:c=>coll(p+"/"+c)}}
-function coll(p,fl=[]){const depth=p.split("/").length+1;const list=()=>Object.keys(D).filter(k=>k.startsWith(p+"/")&&k.split("/").length===depth).filter(k=>fl.every(({f,op,v})=>op==="in"?v.includes(D[k][f]):op==="=="?D[k][f]===v:true)).map(k=>snap(k.split("/").pop(),D[k]));
- const qs=()=>{const docs=list();return{docs,size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false}}};
- return{path:p,where:(f,op,v)=>coll(p,[...fl,{f,op,v}]),orderBy:()=>coll(p,fl),limit:()=>coll(p,fl),get:async()=>qs(),
-  onSnapshot(n){const f=()=>n(qs());subs.add(f);setTimeout(f,0);return()=>subs.delete(f)},doc:id=>doc(p+"/"+(id||rid())),add:async d=>{const r=doc(p+"/"+rid());await r.set(d);return r}}}
-const db={doc,collection:p=>coll(p)};
-const assets={upload:f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok({id:"local-"+rid(),url:r.result,sizeBytes:f.size,contentType:f.type});r.onerror=no;r.readAsDataURL(f)})};
-window.__tvCap={db,assets,user:{can:async()=>true}};
-window.__tvLocal={get:()=>D,set:x=>{D=x;save()},reset:()=>{D=JSON.parse(JSON.stringify(SEED));save()}};
-})();
-</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="adapter.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -224,7 +208,7 @@ window.__tvLocal={get:()=>D,set:x=>{D=x;save()},reset:()=>{D=JSON.parse(JSON.str
   <div class="card">
     <div class="bar" style="justify-content:space-between"><h2 style="margin:0" id="dre-t">DRE gerencial (regime de caixa) – 2026</h2>
       <div class="bar" style="margin:0"><label class="chk small"><input type="checkbox" id="dre-prev"> Incluir previsto (dez a fev)</label><label class="chk small"><input type="checkbox" id="dre-det" checked> Mostrar contas</label></div></div>
-    <p class="small">Jan a nov: extrato Santander conciliado. A partir de dezembro: baixas feitas no sistema. Saldo inicial de R$ 8.943,07 em 01/01/2026. Diferença de cerca de R$ 11 para o banco é rendimento da ContaMax.</p>
+    <p class="small">Jan a nov: extrato Santander conciliado (carregado do banco). A partir de dezembro: baixas feitas no sistema. Saldo inicial de R$ 8.943,07 em 01/01/2026. Diferença de cerca de R$ 11 para o banco é rendimento da ContaMax.</p>
     <div class="scroll fdw"><table class="fd" id="dre"></table></div>
   </div>
 </section>
@@ -244,8 +228,6 @@ window.__tvLocal={get:()=>D,set:x=>{D=x;save()},reset:()=>{D=JSON.parse(JSON.str
 </section>
 </div>
 
-<footer class="wrap small" id="lfoot" hidden style="padding-top:0">Modo local: os dados ficam salvos só neste navegador.
- <button class="btn sm" id="l-exp">Exportar dados (JSON)</button> <label class="btn sm" style="display:inline-grid;place-items:center">Importar JSON<input type="file" id="l-imp" accept=".json" hidden></label> <button class="btn sm" id="l-rst">Apagar dados deste navegador</button></footer>
 <dialog id="dlg"><form id="f" method="dialog"></form></dialog>
 <div class="toast" id="toast"></div>
 
@@ -367,9 +349,9 @@ function renderList(tipo){const f=S.filt[tipo];const q=f.q.toLowerCase();
   $("#v-"+tipo).innerHTML=`<div class="bar"><select id="fs-${tipo}" aria-label="Filtro">${["abertos","vencidos","pagos","todos"].map(o=>`<option value="${o}" ${o===f.st?"selected":""}>${o[0].toUpperCase()+o.slice(1)}</option>`).join("")}</select>
   <input id="fq-${tipo}" placeholder="Buscar cliente, fornecedor, NF…" value="${esc(f.q)}" style="flex:1;min-width:180px" aria-label="Buscar">${S.ro?"":`<button class="btn pri" data-new="${tipo}">+ Nova conta a ${tipo}</button>`}</div>
   <div class="card"><table class="stack"><thead><tr><th>Vencimento</th><th>Descrição</th><th>${tipo==="pagar"?"Fornecedor":"Cliente"}</th><th>Categoria</th><th class="num">Valor</th><th class="num">Saldo projetado no dia</th><th>Situação</th><th></th></tr></thead><tbody>
-  ${l.map(t=>{const s=status(t);return`<tr><td>${br(t.venc)}</td><td>${esc(t.descricao)}${t.doc?`<div class="small">${esc(t.doc)}</div>`:""}${t.provisao?`<div class="small wrn">provisão</div>`:""}${t.justificativa?`<div class="small">Justificativa: ${esc(t.justificativa)}</div>`:""}${(t.comprovantes||[]).map((c,i)=>`<a class="anx" href="${esc((c.url||"").startsWith("data:")?c.url:"/_blob/"+c.id)}" target="_blank" rel="noopener">Comprovante${(t.comprovantes.length>1)?" "+(i+1):""}</a>`).join(" ")}</td><td>${esc(t.contraparte)}</td><td class="small">${esc(t.categoria)}</td><td class="num">${brl(+t.valor)}</td><td class="num ${(sd(t)??0)<0?"neg":""}">${sd(t)==null?"":brl(sd(t))}</td>
+  ${l.map(t=>{const s=status(t);return`<tr><td>${br(t.venc)}</td><td>${esc(t.descricao)}${t.doc?`<div class="small">${esc(t.doc)}</div>`:""}${t.provisao?`<div class="small wrn">provisão</div>`:""}${t.justificativa?`<div class="small">Justificativa: ${esc(t.justificativa)}</div>`:""}${(t.comprovantes||[]).map((c,i)=>`<a class="anx" data-asset="${esc(c.id)}" href="${esc(String(c.id).startsWith("sb:")?"#":"/_blob/"+c.id)}" target="_blank" rel="noopener">Comprovante${(t.comprovantes.length>1)?" "+(i+1):""}</a>`).join(" ")}</td><td>${esc(t.contraparte)}</td><td class="small">${esc(t.categoria)}</td><td class="num">${brl(+t.valor)}</td><td class="num ${(sd(t)??0)<0?"neg":""}">${sd(t)==null?"":brl(sd(t))}</td>
   <td><span class="st s-${s}">${SL[s]}${s==="pago"&&t.pagoEm?" "+br(t.pagoEm):""}</span></td><td style="white-space:nowrap">${S.ro?"":(s!=="pago"?`<button class="btn sm" data-baixa="${esc(t.id)}">Baixar</button> `:`<button class="btn sm" data-estorno="${esc(t.id)}">Estornar</button> `)+`<button class="btn sm" data-edit="${esc(t.id)}">Editar</button>`}</td></tr>`}).join("")||`<tr><td colspan="8" class="small">Nenhum título neste filtro.</td></tr>`}
-  </tbody><tfoot><tr><td colspan="4">Total ${tipo==="pagar"?"a pagar":"a receber"} (${l.length} título${l.length===1?"":"s"})</td><td class="num">${tipo==="pagar"?"-":""}${brl(tot)}</td><td class="num">${(()=>{const ab=l.filter(t=>status(t)!=="pago");if(!ab.length)return"";const v=sd(ab[ab.length-1]);return v==null?"":`<span class="small">saldo em ${br(ab[ab.length-1].venc<HOJE?HOJE:ab[ab.length-1].venc)}:</span> <span class="${v<0?"neg":""}">${brl(v)}</span>`})()}</td><td colspan="2"></td></tr></tfoot></table></div>`;
+  </tbody><tfoot><tr><td colspan="4">Total ${tipo==="pagar"?"a pagar":"a receber"} (${l.length} título${l.length===1?"":"s"})</td><td class="num">${tipo==="pagar"?"-":""}${brl(tot)}</td><td class="num">${(()=>{const m=mesVig(),sm=serie(m.dias),v=sm.pts[sm.pts.length-1].s;return`<span class="small">saldo previsto em ${br(m.fim)}:</span> <span class="${v<0?"neg":""}">${brl(v)}</span>`})()}</td><td colspan="2"></td></tr></tfoot></table></div>`;
   $("#fs-"+tipo).onchange=e=>{f.st=e.target.value;renderList(tipo)};$("#fq-"+tipo).oninput=e=>{f.q=e.target.value;renderList(tipo);const i=$("#fq-"+tipo);i.focus();i.setSelectionRange(i.value.length,i.value.length)}}
 
 function renderWeeks(){const{pts}=serie(S.hz);const w=[];let cur=null;pts.forEach((p,i)=>{if(i%7===0){cur={ini:p.d,ent:0,sai:0,s:0};w.push(cur)}cur.ent+=p.ent;cur.sai+=p.sai;cur.s=p.s;cur.fim=p.d});
@@ -439,7 +421,7 @@ function renderRotBadge(){const n=rotPend(),e=$("#n-rotina");if(e){e.hidden=!n;e
 function renderRot(){const pend=ROT.filter(it=>!rotState(it).ok),ck=checks(),bad=ck.filter(c=>!c.ok&&!c.warn),pd_=pend.filter(i=>i.f==="diario");
   const ready=!pd_.length&&!bad.length;
   $("#rot-banner").innerHTML=`<h2 style="margin:0 0 6px" class="${ready?"pos":"wrn"}">${ready?"Projeção pronta: tudo do dia anexado e conferido":"Projeção ainda não confiável hoje"}</h2><div class="small">${ready?"Os números do painel refletem o banco até "+br(S.cfg.data)+".":"Falta: "+[...pd_.map(i=>i.t),...bad.map(c=>c.t)].map(esc).join(" · ")}</div>`;
-  $("#rot-list").innerHTML=ROT.map(it=>{const s=rotState(it);return`<div class="ri"><span class="ic ${s.ok?"ok":it.f==="diario"?"no":"wa"}">${s.ok?"✓":"!"}</span><div><b>${esc(it.t)}</b><span class="freq">${FREQ[it.f]}</span><div class="small">${esc(it.d)}</div><div class="small ${s.ok?"pos":""}" style="margin-top:4px">${esc(s.info)}${s.r&&s.r.valor!=null?" · "+brl(+s.r.valor):""}${s.r&&s.r.assetId?` · <a class="anx" href="${esc("/_blob/"+s.r.assetId)}" target="_blank" rel="noopener">abrir</a>`:""}</div>
+  $("#rot-list").innerHTML=ROT.map(it=>{const s=rotState(it);return`<div class="ri"><span class="ic ${s.ok?"ok":it.f==="diario"?"no":"wa"}">${s.ok?"✓":"!"}</span><div><b>${esc(it.t)}</b><span class="freq">${FREQ[it.f]}</span><div class="small">${esc(it.d)}</div><div class="small ${s.ok?"pos":""}" style="margin-top:4px">${esc(s.info)}${s.r&&s.r.valor!=null?" · "+brl(+s.r.valor):""}${s.r&&s.r.assetId?` · <a class="anx" data-asset="${esc(s.r.assetId)}" href="${esc(String(s.r.assetId).startsWith("sb:")?"#":"/_blob/"+s.r.assetId)}" target="_blank" rel="noopener">abrir</a>`:""}</div>
     ${it.auto||S.ro?"":`<div class="acts"><button class="btn sm" data-rup="${it.id}">${s.r?"Trocar arquivo":"Anexar"}</button>${s.r?"":`<button class="btn sm" data-rsm="${it.id}">Sem movimento</button>`}</div>`}</div></div>`}).join("");
   $("#rot-checks").innerHTML=ck.map(c=>`<div class="ri"><span class="ic ${c.ok?"ok":c.warn?"wa":"no"}">${c.ok?"✓":"!"}</span><div><b>${esc(c.t)}</b><div class="small">${esc(c.d)}</div></div></div>`).join("")}
 async function rotSave(it,data){const id=pkey(it.f)+"_"+it.id;await S.db.doc("rotina/"+id).set({item:it.id,periodo:pkey(it.f),em:new Date().toISOString(),...data})}
@@ -546,7 +528,7 @@ function openVenda(){F.innerHTML=`<h2>Registrar venda</h2><div class="form">
 $("#vd-new").onclick=()=>S.ro?toast("Somente leitura"):openVenda();
 
 /* ---- histórico realizado (extrato conciliado jan–nov/2026) + DRE ---- */
-const REAL=((window.__tvLocal&&window.__tvLocal.get()["historico/real"])||{}).rows||[];
+let REAL=[];window.__setReal=r=>{REAL=r;try{render()}catch(e){}};
 const POS=new Set(["Venda Novos B2B","Venda Seminovos B2B","Venda Seminovos Shopee","Venda Loja Própria","Serviços de Manutenção","Vendas a Classificar","Receitas Financeiras","Entrada de Empréstimo","Aporte dos Sócios"]);
 const DRE=[["RECEITA BRUTA","R",["Venda Novos B2B","Venda Seminovos B2B","Venda Seminovos Shopee","Venda Loja Própria","Serviços de Manutenção","Vendas a Classificar"]],
  ["(-) DEDUÇÕES","D",["Impostos sobre Vendas","Taxas Shopee / Marketplace","Devoluções e Cancelamentos"]],["= RECEITA LÍQUIDA","=RL"],
@@ -737,11 +719,6 @@ $("#ask").onsubmit=async e=>{e.preventDefault();const q=$("#q").value.trim();if(
   db.doc("config/getnet").onSnapshot(s=>{S.gn=s.exists?s.data():null;done();render()},e=>{});
   db.doc("config/caixa").onSnapshot(s=>{if(s.exists)S.cfg=s.data();done();render()},e=>{});
 })();
-
-if(window.__tvLocal){$("#lfoot").hidden=false;
- $("#l-exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(window.__tvLocal.get(),null,1)],{type:"application/json"}));a.download="financeiro-techvoce-"+HOJE+".json";a.click()};
- $("#l-imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{window.__tvLocal.set(JSON.parse(await f.text()));toast("Dados importados");setTimeout(()=>location.reload(),400)}catch(x){toast("Arquivo inválido")}};
- $("#l-rst").onclick=()=>confirmBox("Apagar todos os dados deste navegador?",async()=>{window.__tvLocal.reset();setTimeout(()=>location.reload(),300)})}
 const v0=location.hash.slice(1);show(document.getElementById("v-"+v0)?v0:"painel");
 }
 </script>
