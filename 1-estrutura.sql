@@ -27,3 +27,6 @@ drop policy if exists "equipe le comprovantes" on storage.objects;
 drop policy if exists "equipe envia comprovantes" on storage.objects;
 create policy "equipe le comprovantes" on storage.objects for select to authenticated using (bucket_id='comprovantes');
 create policy "equipe envia comprovantes" on storage.objects for insert to authenticated with check (bucket_id='comprovantes');
+
+-- Permissão de uso da tabela para usuários logados (o acesso anônimo continua bloqueado)
+grant select, insert, update, delete on public.docs to authenticated;
