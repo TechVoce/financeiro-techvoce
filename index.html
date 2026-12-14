@@ -394,11 +394,11 @@ $("#wf-p").onchange=e=>{S.wf=e.target.value;drawWF()};
 
 /* ---- rotina diária ---- */
 const ROT=[
- {id:"extrato",f:"diario",t:"Extrato Santander",d:"App Santander Empresas > Extrato > PDF. Informe o saldo do FIM DO DIA ANTERIOR (a coluna Saldo, nunca o “disponível para uso”, que soma o cheque empresa).",campo:["saldo","Saldo no fim do dia anterior (R$)"]},
+ {id:"extrato",f:"diario",t:"Extrato Santander",d:"App Santander Empresas > Extrato > PDF. O saldo é lido sozinho do arquivo.",campo:["saldo","Saldo no fim do dia anterior (R$)"]},
  {id:"comprovantes",f:"diario",t:"Comprovantes do que foi pago",d:"Para cada PIX ou boleto pago ontem, use o botão + Comprovante. A checagem confere sozinha.",auto:true},
  {id:"nfs",f:"diario",t:"Notas fiscais emitidas",d:"Bling > Relatórios > Notas fiscais por operação (PDF) de ontem. Lance as vendas a prazo em A receber."},
  {id:"cobranca",f:"diario",t:"Boletos emitidos e liquidados",d:"Santander > Cobrança > Títulos em aberto e liquidados (PDF ou print)."},
- {id:"getnet",f:"diario",t:"Agenda Getnet",d:"Getnet > Agenda financeira (xlsx). Informe o total disponível para antecipação.",campo:["getnet","Disponível p/ antecipação (R$)"]},
+ {id:"getnet",f:"diario",t:"Agenda Getnet",d:"Getnet > Agenda financeira (xlsx). O disponível para antecipar é lido sozinho.",campo:["getnet","Disponível p/ antecipação (R$)"]},
  {id:"shopee",f:"semanal",t:"Shopee: relatório semanal e Meu Saldo",d:"Toda segunda: weekly report (PDF) e print de Minha Renda. Sacar o saldo para o Santander."},
  {id:"fornec",f:"semanal",t:"Boletos de fornecedores recebidos",d:"Anexe os boletos novos e lance cada um em A pagar."},
  {id:"mensal",f:"mensal",t:"DAS, folha e fatura do cartão",d:"Até o dia 15: guia do DAS, holerites, FGTS, DARF do INSS e fatura do cartão da empresa."}];
@@ -425,16 +425,42 @@ function renderRot(){const pend=ROT.filter(it=>!rotState(it).ok),ck=checks(),bad
     ${it.auto||S.ro?"":`<div class="acts"><button class="btn sm" data-rup="${it.id}">${s.r?"Trocar arquivo":"Anexar"}</button>${s.r?"":`<button class="btn sm" data-rsm="${it.id}">Sem movimento</button>`}</div>`}</div></div>`}).join("");
   $("#rot-checks").innerHTML=ck.map(c=>`<div class="ri"><span class="ic ${c.ok?"ok":c.warn?"wa":"no"}">${c.ok?"✓":"!"}</span><div><b>${esc(c.t)}</b><div class="small">${esc(c.d)}</div></div></div>`).join("")}
 async function rotSave(it,data){const id=pkey(it.f)+"_"+it.id;await S.db.doc("rotina/"+id).set({item:it.id,periodo:pkey(it.f),em:new Date().toISOString(),...data})}
+/* ---- leitura automática dos arquivos da rotina ---- */
+const loadJS=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("não carregou "+src));document.head.appendChild(s)});
+const PDFJS="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",XLSXJS="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+async function pdfLinhas(file){await loadJS(PDFJS);pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;const out=[];
+  for(let n=1;n<=Math.min(pdf.numPages,3);n++){const pg=await pdf.getPage(n);const tc=await pg.getTextContent();const L={};
+    for(const it of tc.items){if(!it.str.trim())continue;const y=Math.round(it.transform[5]/2)*2;(L[y]=L[y]||[]).push(it)}
+    Object.keys(L).map(Number).sort((a,b)=>b-a).forEach(y=>out.push(L[y].sort((a,b)=>a.transform[4]-b.transform[4]).map(i=>i.str).join(" ").replace(/\s+/g," ").trim()))}
+  return out}
+const valBR=s=>{const neg=/-\s*R\$|R\$\s*-/.test(s);const v=num(s.replace(/[^\d.,]/g,""));return neg?-v:v};
+async function lerExtrato(file){const L=await pdfLinhas(file);if(!L.some(l=>/santander/i.test(l)))throw new Error("O arquivo não parece um extrato do Santander.");
+  const ln=L.find(l=>/^\d{2}\/\d{2}\/\d{4}\b/.test(l)&&(l.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g)||[]).length>=2);if(!ln)throw new Error("Não encontrei o saldo no extrato.");
+  const vs=ln.match(/-?\s*R\$\s*-?\s*[\d.]+,\d{2}/g);const d=ln.slice(0,10);return{valor:valBR(vs[vs.length-1]),data:d.slice(6)+"-"+d.slice(3,5)+"-"+d.slice(0,2),linha:ln}}
+async function lerGetnet(file){await loadJS(XLSXJS);const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});const ws=wb.Sheets["Simplificado"]||wb.Sheets[wb.SheetNames[0]];
+  const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});let valor=null,data=null;
+  for(const r of rows){const i=r.findIndex(c=>typeof c==="string"&&/agenda livre/i.test(c));if(i>=0&&valor==null){const n=r.slice(i+1).find(c=>typeof c==="number");if(n!=null)valor=n}
+    for(const c of r)if(typeof c==="string"){const m=c.match(/Data Extrato:\s*(\d{2})\/(\d{2})\/(\d{4})/);if(m)data=`${m[3]}-${m[2]}-${m[1]}`}}
+  if(valor==null)throw new Error("Não encontrei a agenda livre na planilha da Getnet.");return{valor,data:data||HOJE}}
 function openRotUp(it){let file=null;F.innerHTML=`<h2>${esc(it.t)}</h2><p class="small">${esc(it.d)}</p>
-  <label class="drop"><input type="file" id="rf" accept="image/*,application/pdf,.xlsx,.xls,.csv" hidden><span id="rft">Escolher arquivo ou tirar foto</span></label>
-  <div class="form">${it.campo?`<label class="full">${esc(it.campo[1])}<input type="text" inputmode="decimal" placeholder="0,00" name="valor" required></label>`:""}<label class="full">Observação<input name="obs" placeholder="Opcional"></label></div>
+  <label class="drop"><input type="file" id="rf" accept="image/*,application/pdf,.xlsx,.xls,.csv,.zip,.xml" hidden><span id="rft">Escolher arquivo ou tirar foto</span></label>
+  <p class="small" id="rmsg">${it.id==="extrato"?"O saldo é lido sozinho do PDF do extrato.":it.id==="getnet"?"O valor disponível para antecipar é lido sozinho da planilha da Getnet.":""}</p>
+  <div class="form"><label class="full">Observação<input name="obs" placeholder="Opcional"></label></div>
   <div class="row"><button type="button" class="btn" id="cancel">Cancelar</button><button class="btn pri" id="ok">Salvar</button></div>`;
   $("#cancel").onclick=()=>dlg.close();$("#rf").onchange=e=>{file=e.target.files[0];if(file)$("#rft").textContent=file.name};
-  F.onsubmit=async e=>{e.preventDefault();if(!file){toast("Escolha o arquivo");return}const fd=Object.fromEntries(new FormData(F));const ok=$("#ok");ok.disabled=true;ok.textContent="Enviando…";
-    try{AS=AS||await cap("assets");if(!AS)throw{code:"sem_anexo"};const up=await AS.upload(file);const v=fd.valor!==undefined&&fd.valor!==""?num(fd.valor):null;
-      await rotSave(it,{assetId:up.id,nome:file.name,obs:fd.obs||"",valor:v,semMov:false});
-      if(it.campo&&v!=null){if(it.campo[0]==="saldo"){const ant=saldoHoje();if(!isFinite(v)||(Math.abs(ant)>1000&&(Math.abs(v)>Math.abs(ant)*5)))throw{code:"valor_suspeito"};await S.db.doc("config/caixa").set({saldo:v,data:ontemUtil()})}if(it.campo[0]==="getnet")await S.db.doc("config/getnet").set({valor:v,data:HOJE})}
-      dlg.close();toast("Anexado")}catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar":err.code==="valor_suspeito"?"Saldo muito diferente do esperado: confira vírgula e ponto":"Erro ("+(err.code||"")+")")}};dlg.showModal()}
+  F.onsubmit=async e=>{e.preventDefault();if(!file){toast("Escolha o arquivo");return}const fd=Object.fromEntries(new FormData(F));const ok=$("#ok"),msg=$("#rmsg");ok.disabled=true;ok.textContent="Lendo…";
+    let lido=null,aviso="";
+    try{if(it.id==="extrato")lido=await lerExtrato(file);else if(it.id==="getnet")lido=await lerGetnet(file)}catch(err){aviso=err.message||"Não consegui ler o arquivo."}
+    if(lido&&it.id==="extrato"){const ant=saldoHoje();if(!isFinite(lido.valor)||(Math.abs(ant)>1000&&Math.abs(lido.valor)>Math.abs(ant)*5)){aviso="O saldo lido ("+brl(lido.valor)+") está muito diferente do esperado e não foi aplicado.";lido=null}}
+    ok.textContent="Enviando…";
+    try{AS=AS||await cap("assets");if(!AS)throw{code:"sem_anexo"};const up=await AS.upload(file);
+      await rotSave(it,{assetId:up.id,nome:file.name,obs:fd.obs||"",valor:lido?lido.valor:null,semMov:false});
+      if(lido&&it.id==="extrato")await S.db.doc("config/caixa").set({saldo:lido.valor,data:lido.data});
+      if(lido&&it.id==="getnet")await S.db.doc("config/getnet").set({valor:lido.valor,data:lido.data});
+      if(aviso){msg.textContent="Arquivo guardado, mas: "+aviso;msg.className="small wrn";ok.disabled=false;ok.textContent="Fechar";F.onsubmit=ev=>{ev.preventDefault();dlg.close()};return}
+      dlg.close();toast(lido?(it.id==="extrato"?"Extrato lido: saldo "+brl(lido.valor)+" em "+br(lido.data):"Getnet lida: "+brl(lido.valor)+" disponível"):"Anexado")}
+    catch(err){ok.disabled=false;ok.textContent="Tentar de novo";toast(err.code==="sem_anexo"?"Sem permissão para anexar":"Erro ao enviar ("+(err.code||err.message||"")+")")}};dlg.showModal()}
 document.body.addEventListener("click",async e=>{const b=e.target.closest("[data-rup],[data-rsm]");if(!b)return;if(S.ro)return toast("Somente leitura");
   const it=ROT.find(x=>x.id===(b.dataset.rup||b.dataset.rsm));if(b.dataset.rup)openRotUp(it);else{try{await rotSave(it,{semMov:true,nome:"",assetId:null,valor:null});toast("Marcado sem movimento")}catch(err){toast("Erro")}}});
 
